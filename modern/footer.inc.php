@@ -3,14 +3,13 @@ namespace MRBS;
 
 function print_theme_footer()
 {  
-  global $vocab;
   $page = this_page(false, '.php');
   //closing the contents div, opened in print_theme_header()
 ?>
     </div>
     <div id="footer" class="footer">
       <?php if($page !== "index"): ?>
-        <button onclick="window.history.back();" class="btn btn-outline-secondary"><span data-feather="chevron-left"></span> <?=$vocab["returnprev"]?> </button>
+        <button onclick="window.history.back();" class="btn btn-outline-secondary"><span data-feather="chevron-left"></span> <?= get_vocab("returnprev") ?> </button>
       <?php endif; ?>
     </div>
 

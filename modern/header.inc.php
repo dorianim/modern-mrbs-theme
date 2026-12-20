@@ -16,12 +16,15 @@ function print_head($simple)
 
   <head>
 
-    <meta charset="<?= get_charset() ?>">
+    <meta charset="<?= Language::MRBS_CHARSET ?>">
 
     <!-- Improve scaling on mobile devices -->
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow, noarchive">
-    <meta name="csrf_token" content="<?= htmlspecialchars(Form::getToken()) ?>">
+    <?php if (!$simple): ?>
+      <!-- Add the CSRF token so that JavaScript can use it -->
+      <meta name="csrf_token" content="<?= htmlspecialchars(Form::getToken()) ?>">
+    <?php endif; ?>
 
     <!-- stuff for PWA -->
     <link rel="manifest" href="/mrbs-modern-pwa-manifest.webmanifest">
@@ -72,7 +75,7 @@ function print_head($simple)
 
     <script>
       var mrbs_user = {};
-      <?php if (session()->getCurrentUser() !== null): ?>
+      <?php if (!$simple && session()->getCurrentUser() !== null): ?>
         mrbs_user.displayName = "<?= session()->getCurrentUser()->display_name ?>";
         mrbs_user.isAdmin = <?= is_admin() ? "true" : "false" ?>;
       <?php endif; ?>
@@ -93,12 +96,13 @@ function print_head($simple)
 // $context is an associative array indexed by 'view', 'view_all', 'year', 'month', 'day', 'area' and 'room',
 // all of which have to be set.
 // When $omit_login is true the Login link is omitted.
-function print_navbar($context)
+function print_navbar($context, $simple = false)
 {
   ?>
   <nav id="header_navbar" class="navbar navbar-expand-lg navbar-dark nav-pills bg-dark shadow fixed-top">
     <div class="container-fluid">
       <?= print_header_site_info() ?>
+      <?php if (!$simple): ?>
       <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse"
         aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation">
         <span class="navbar-toggler-icon"></span>
@@ -106,6 +110,7 @@ function print_navbar($context)
       <div class="collapse navbar-collapse" id="navbarCollapse">
         <?= print_menu_items($context); ?>
       </div>
+      <?php endif; ?>
     </div>
   </nav>
   <?php
@@ -119,9 +124,9 @@ function print_qr_code($context, $query)
   if (
     isset($context['kiosk']) &&
     $kiosk_QR_code &&
-    (version_compare(PHP_VERSION, 7.4) >= 0)
+    (version_compare(PHP_VERSION, '7.4') >= 0)
   ) {
-    $url = multisite(url_base() . "/index.php?$query");
+    $url = multisite(url_base() . "index.php?$query");
     echo '<div class="d-flex mx-lg-1 mb-2 mb-lg-0" title="' . htmlspecialchars($url) . "\">\n";
     $options = new QROptions([
       'outputType' => QRCode::OUTPUT_MARKUP_SVG,
@@ -143,6 +148,10 @@ function print_header_site_info()
     $mrbs_company_url = multisite('index.php');
   }
 
+  // Keep the logo and the name together, so that they stay on the left even if there
+  // are no menu items (eg. in the simple header)
+  echo '<div class="d-flex align-items-center">';
+
   if (isset($mrbs_company_logo)): ?>
     <a href="<?= $mrbs_company_url ?>">
       <img class="d-inline-block align-top mr-2" src="<?= $mrbs_company_logo ?>" alt="" width="40px">
@@ -157,6 +166,7 @@ function print_header_site_info()
     <?= get_vocab('mrbs') ?>
   </a>
   <?php
+  echo '</div>';
 }
 
 function print_menu_items($context)
@@ -174,7 +184,7 @@ function print_menu_items($context)
     'rooms' => 'admin.php'
   );
 
-  if ($auth['type'] == 'db') {
+  if (auth()->canCreateUsers()) {
     $menu_items['user_list'] = 'edit_users.php';
   }
 
@@ -226,14 +236,13 @@ function print_edit_profile($context)
   global $user_can_edit_profile;
   $user = session()->getCurrentUser();
   if ($user_can_edit_profile && isset($user)) {
-    $form = new Form();
+    $form = new Form(Form::METHOD_POST);
 
     $form_id = 'header_user_profile';
 
     $form->setAttributes(
       array(
         'id' => $form_id,
-        'method' => 'post',
         'action' => multisite('edit_users.php')
       )
     );
@@ -268,7 +277,6 @@ function print_goto_date($context)
   $form->setAttributes(
     array(
       'id' => $form_id,
-      'method' => 'get',
       'action' => multisite('index.php')
     )
   )
@@ -309,12 +317,11 @@ function print_search($context)
     return;
   }
 
-  $form = new Form();
+  $form = new Form(Form::METHOD_POST);
 
   $form->setAttributes(
     array(
       'id' => 'header_search',
-      'method' => 'post',
       'action' => multisite('search.php')
     )
   )
@@ -323,7 +330,8 @@ function print_search($context)
         'view' => $context['view'],
         'year' => $context['year'],
         'month' => $context['month'],
-        'day' => $context['day']
+        'day' => $context['day'],
+        'from_date' => format_iso_date($context['year'], $context['month'], $context['day'])
       )
     );
 
@@ -393,17 +401,20 @@ function print_report_link(User $user)
     );
   } elseif (checkAuthorised('search.php', true)) {
     $attributes = array('action' => multisite('search.php'));
-    $hidden_inputs = array('search_str' => $user->username);
+    $date_now = new DateTime();
+    $hidden_inputs = array(
+      'search_str' => $user->username,
+      'from_date' => $date_now->getISODate()
+    );
   } else {
     echo '<span>' . htmlspecialchars($user->display_name) . '</span>';
     return;
   }
 
   // We're authorised for either Report or Search so print the form.
-  $form = new Form();
+  $form = new Form(Form::METHOD_POST);
 
   $attributes['id'] = 'show_my_entries';
-  $attributes['method'] = 'post';
   $form->setAttributes($attributes)
     ->addHiddenInputs($hidden_inputs);
 
@@ -439,11 +450,10 @@ function print_logonoff_button()
     return;
   }
 
-  $form = new Form();
+  $form = new Form($params['method']);
   $form->setAttributes(
     array(
       'id' => 'header_logonoff',
-      'method' => $params['method'],
       'action' => $params['action']
     )
   );
@@ -451,7 +461,7 @@ function print_logonoff_button()
   // A Get method will replace the query string in the action URL with a query
   // string made up of the hidden inputs.  So put any parameters in the action
   // query string into hidden inputs.
-  if (utf8_strtolower($params['method']) == 'get') {
+  if ($params['method'] == Form::METHOD_GET) {
     $query_string = parse_url($params['action'], PHP_URL_QUERY);
     if (isset($query_string)) {
       parse_str($query_string, $query_parameters);
@@ -476,12 +486,15 @@ function print_end_kiosk_button()
 {
   $params = array();
 
-  $form = new Form();
+  $form = new Form(Form::METHOD_POST);
   $form->setAttributes(
     array(
       'id' => 'header_end_kiosk',
-      'method' => "post",
-      'action' => "kiosk.php?kiosk=" . $_GET["kiosk"] . "&area=" . $_GET["area"] . "&room=" . $_GET["room"]
+      'action' => multisite('kiosk.php?' . http_build_query(array(
+        'kiosk' => $_GET['kiosk'] ?? null,
+        'area' => $_GET['area'] ?? null,
+        'room' => $_GET['room'] ?? null
+      ), '', '&'))
     )
   );
 
@@ -518,128 +531,147 @@ function print_unsupported_message($context)
 // When $omit_login is true the Login link is omitted.
 function print_theme_header($context = null, $simple = false, $omit_login = false)
 {
-  global $multisite, $site, $default_view, $default_view_all, $style_weekends;
+  global $multisite, $site, $default_view, $default_view_all, $view_week_number, $style_weekends;
 
-  // Set the context values if they haven't been given
-  if (!isset($context)) {
-    $context = array();
-  }
+  // The simple header is used for fatal errors and database upgrades, so it
+  // mustn't require any database access.
+  $data = array();
+  $classes = array();
 
-  if (empty($context['area'])) {
-    $context['area'] = get_default_area();
-  }
+  if (!$simple) {
+    // Set the context values if they haven't been given
+    if (!isset($context)) {
+      $context = array();
+    }
 
-  if (empty($context['room'])) {
-    $context['room'] = get_default_room($context['area']);
-  }
+    if (empty($context['area'])) {
+      $context['area'] = get_default_area();
+    }
 
-  if (!isset($context['view'])) {
-    $context['view'] = (isset($default_view)) ? $default_view : 'day';
-  }
+    if (empty($context['room'])) {
+      $context['room'] = get_default_room($context['area']);
+    }
 
-  if (!isset($context['view_all'])) {
-    $context['view_all'] = (isset($default_view_all)) ? $default_view_all : true;
-  }
+    if (!isset($context['view'])) {
+      $context['view'] = (isset($default_view)) ? $default_view : 'day';
+    }
 
-  // Need to set the timezone before we can use date()
-  if ($simple) {
-    // We don't really care what timezone is being used
-    mrbs_default_timezone_set();
-  } else {
+    if (!isset($context['view_all'])) {
+      $context['view_all'] = (isset($default_view_all)) ? $default_view_all : true;
+    }
+
+    // Need to set the timezone before we can use date()
     // This will set the correct timezone for the area
     get_area_settings($context['area']);
+
+    // If we dont know the right date then use today's
+    if (!isset($context['year'])) {
+      $context['year'] = (int) date('Y');
+    }
+    if (!isset($context['month'])) {
+      $context['month'] = (int) date('m');
+    }
+    if (!isset($context['day'])) {
+      $context['day'] = (int) date('d');
+    }
+
+    $context['omit_login'] = $omit_login;
+
+    // Get the form token now, before any headers are sent, in case we are using the 'cookie'
+    // session scheme.  Otherwise we won't be able to store the Form token.
+    Form::getToken();
+
+    $page = this_page(false, '.php');
+
+    // Put some data attributes in the body element for the benefit of JavaScript.  Note that we
+    // cannot use these PHP variables directly in the JavaScript files as those files are cached.
+
+    // Get the language preferences
+    $lang_preferences = Language::getInstance()->getPreferences();
+    // Add to the beginning of the list the best fit locale (which may not necessarily have been the first choice)
+    array_unshift($lang_preferences, mb_strtolower(Language::getInstance()->getWebLocale()));
+    // Remove duplicates and renumber keys
+    $lang_preferences = array_values(array_unique($lang_preferences));
+
+    $data = array(
+      'view' => $context['view'],
+      'view_all' => $context['view_all'],
+      'area' => $context['area'],
+      'room' => $context['room'],
+      'page' => $page,
+      'page-date' => format_iso_date($context['year'], $context['month'], $context['day']),
+      'is-admin' => (is_admin()) ? 'true' : 'false',
+      'is-book-admin' => (is_book_admin()) ? 'true' : 'false',
+      'lang-prefs' => json_encode($lang_preferences)
+    );
+
+    if ($multisite && isset($site) && ($site !== '')) {
+      $data['site'] = $site;
+    }
+
+    if (isset($context['kiosk'])) {
+      $data['kiosk'] = $context['kiosk'];
+    }
+
+    $mrbs_user = session()->getCurrentUser();
+    if (isset($mrbs_user)) {
+      $data['username'] = $mrbs_user->username;
+    }
+
+    // We need $timetohighlight for the day and week views
+    $timetohighlight = get_form_var('timetohighlight', 'int');
+    if (isset($timetohighlight)) {
+      $data['timetohighlight'] = $timetohighlight;
+    }
+
+    // Put the filename in as a class to aid styling.
+    $classes[] = $page;
+    // And if the user is logged in, add another class to aid styling
+    if (isset($mrbs_user)) {
+      $classes[] = 'logged_in';
+    }
+
+    // To help styling
+    if ($view_week_number) {
+      $classes[] = 'view_week_number';
+    }
+    if ($style_weekends) {
+      $classes[] = 'style_weekends';
+    }
   }
 
-  // If we dont know the right date then use today's
-  if (!isset($context['year'])) {
-    $context['year'] = date('Y');
-  }
-  if (!isset($context['month'])) {
-    $context['month'] = date('m');
-  }
-  if (!isset($context['day'])) {
-    $context['day'] = date('d');
-  }
-
-  $context['omit_login'] = $omit_login;
-
-  // Get the form token now, before any headers are sent, in case we are using the 'cookie'
-  // session scheme.  Otherwise we won't be able to store the Form token.
-  Form::getToken();
-
-  $headers = array("Content-Type: text/html; charset=" . get_charset());
+  $headers = array("Content-Type: text/html; charset=" . Language::MRBS_CHARSET);
   http_headers($headers);
 
   echo DOCTYPE . "\n";
 
   // We produce two <html> tags: one for versions of IE that we don't support and one for all
   // other browsers.  This enables us to use CSS to hide and show the appropriate text.
+  $mrbs_lang = Language::getInstance()->getWebLang();
   echo "<!--[if lte IE 9]>\n";
-  echo "<html lang=\"" . htmlspecialchars(get_mrbs_lang()) . "\" class=\"unsupported_browser\">\n";
+  echo "<html lang=\"" . htmlspecialchars($mrbs_lang) . "\" class=\"unsupported_browser\">\n";
   echo "<![endif]-->\n";
   echo "<!--[if (!IE)|(gt IE 9)]><!-->\n";
-  echo "<html lang=\"" . htmlspecialchars(get_mrbs_lang()) . "\">\n";
+  echo "<html lang=\"" . htmlspecialchars($mrbs_lang) . "\">\n";
   echo "<!--<![endif]-->\n";
 
   print_head($simple);
 
-  $page = this_page(false, '.php');
-
-  // Put some data attributes in the body element for the benefit of JavaScript.  Note that we
-  // cannot use these PHP variables directly in the JavaScript files as those files are cached.
-  $data = array(
-    'view' => $context['view'],
-    'view_all' => $context['view_all'],
-    'area' => $context['area'],
-    'room' => $context['room'],
-    'page' => $page,
-    'page-date' => format_iso_date($context['year'], $context['month'], $context['day']),
-    'is-admin' => (is_admin()) ? 'true' : 'false',
-    'is-book-admin' => (is_book_admin()) ? 'true' : 'false',
-    'lang-prefs' => json_encode(get_lang_preferences())
-  );
-
-  if ($multisite && isset($site) && ($site !== '')) {
-    $data['site'] = $site;
-  }
-
-  if (isset($context['kiosk'])) {
-    $data['kiosk'] = $context['kiosk'];
-  }
-
-  // We need $timetohighlight for the day and week views
-  $timetohighlight = get_form_var('timetohighlight', 'int');
-  if (isset($timetohighlight)) {
-    $data['timetohighlight'] = $timetohighlight;
-  }
-
-  // Put the filename in as a class to aid styling.
-  $classes = array($page);
-  // And if the user is logged in, add another class to aid styling
-  $mrbs_user = session()->getCurrentUser();
-  if (isset($mrbs_user)) {
-    $classes[] = 'logged_in';
-  }
-
-  // To help styling
-  if (isset($view_week_number) && $view_week_number) {
-    $classes[] = 'view_week_number';
-  }
-  if ($style_weekends) {
-    $classes[] = 'style_weekends';
-  }
-
   echo '<body class="' . htmlspecialchars(implode(' ', $classes)) . '"';
   foreach ($data as $key => $value) {
     if (isset($value)) {
-      echo " data-$key=\"" . htmlspecialchars($value) . '"';
+      // Convert booleans to 0 or 1
+      if (is_bool($value)) {
+        $value = (int) $value;
+      }
+      echo " data-$key=\"" . htmlspecialchars((string) $value) . '"';
     }
   }
   echo ">\n";
 
   print_unsupported_message($context);
 
-  print_navbar($context);
+  print_navbar($context, $simple);
 
   // This <div> should really be moved out of here so that we can always see
   // the matching closing </div>

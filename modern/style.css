@@ -183,3 +183,9 @@ button.btn:disabled {
   pointer-events: auto !important;  /* in order to display tooltips */
   cursor: not-allowed;
 }
+
+/* let the action buttons of pending bookings wrap, so they don't get cut off */
+#pending_list .table td:last-child {
+  white-space: normal;
+  min-width: 9rem;
+}

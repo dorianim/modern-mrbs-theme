@@ -348,6 +348,10 @@ function patchViewEntry() {
     console.log("Adding icons to nav buttons")
     var count = 0;
     var viewEntryNav = document.getElementById("view_entry_nav")
+    // there is no nav eg. if the entry doesn't exist
+    if (!viewEntryNav)
+        return
+
     patchElements(viewEntryNav.getElementsByTagName("form"), form => {
         var innerIcon = ""
         var className = ""
@@ -477,9 +481,14 @@ function patchAdministration() {
     var table = document.getElementById("rooms_table")
     if(table) {
         table.className = "table table-bordered table-hover table-striped"
+        // Only admins get the "enabled" and "delete" columns
+        var isAdminTable = document.body.dataset.isAdmin === "true" && table.rows.length > 0 && table.rows[0].cells.length >= 7
         var rows = table.rows
         for (var row of rows) {
             patchChildsByTagName(row.cells[0], "span", span => span.className = "none")
+            if (!isAdminTable)
+                continue
+
             patchChildsByTagName(row.cells[1], "div", div => {
                 console.log(div.childNodes)
                 if (div.innerHTML.length > 10)
@@ -509,17 +518,152 @@ function patchEditArea() {
     if (window.location.pathname !== "/edit_area.php")
         return
 
-    patchChildsByTagName(document.getElementById("edit_area"), "fieldset", fieldset => {
+    var form = document.getElementById("edit_area")
+
+    // Mark the period rows before patching, as patching replaces their classes
+    // (the generic patch in patchSiteStructure() has already replaced the "period_name" class)
+    patchElements(form.querySelectorAll('input[name="area_periods[]"]'), input => input.parentElement.dataset.periodRow = "")
+
+    patchChildsByTagName(form, "fieldset", fieldset => {
         fieldset.outerHTML = fieldset.innerHTML
     }, false)
 
-    patchForm(document.getElementById("edit_area"), false, true)
+    patchForm(form, false, true)
 
     patchElements(document.getElementsByClassName("btn-outline-dark"), button => {
         // remove back button
         if (button.getAttribute("formaction") === "admin.php")
             button.outerHTML = ""
     })
+
+    patchPeriodSettings()
+}
+
+// MRBS >= 1.12 lets you set start and end times for periods. MRBS normally drives this part of
+// the form with its own JavaScript (which this theme doesn't load), so do the same here:
+// - only show the period times if "use period times" is checked
+// - disable the hidden, empty period times, as they are required and the browser would
+//   otherwise refuse to submit the form
+// - make the "add period" and "delete period" buttons work
+function patchPeriodSettings() {
+    var usePeriodTimes = document.getElementById("use_period_times")
+    var addPeriodButton = document.getElementById("add_period")
+    var firstRow = document.querySelector("[data-period-row]")
+    if (!usePeriodTimes || !addPeriodButton || !firstRow)
+        return
+
+    var rowContainer = firstRow.parentElement
+
+    function periodRows() {
+        return rowContainer.querySelectorAll("[data-period-row]")
+    }
+
+    function periodsEnabled() {
+        var checked = document.querySelector("input[name=area_enable_periods]:checked")
+        return checked !== null && checked.value === "1"
+    }
+
+    // Lay out every period as a single input group: name, start - end, delete
+    function patchRow(row) {
+        var name = row.querySelector('input[name="area_periods[]"]')
+        var start = row.querySelector('input[name="period_starts[]"]')
+        var end = row.querySelector('input[name="period_ends[]"]')
+        if (!name || !start || !end)
+            return
+
+        row.className = "input-group mb-2"
+        row.removeAttribute("width")
+        row.innerHTML = ""
+        name.className = "form-control w-auto"
+        start.className = "form-control flex-grow-0 w-auto"
+        end.className = "form-control flex-grow-0 w-auto"
+        start.dataset.periodTime = ""
+        end.dataset.periodTime = ""
+
+        var separator = document.createElement("span")
+        separator.className = "input-group-text"
+        separator.dataset.periodTime = ""
+        separator.innerText = "-"
+
+        var deleteButton = document.createElement("button")
+        deleteButton.type = "button"
+        deleteButton.className = "btn btn-outline-danger"
+        deleteButton.dataset.deletePeriod = ""
+        deleteButton.innerHTML = '<span data-feather="trash"></span>'
+
+        row.append(name, start, separator, end, deleteButton)
+    }
+
+    function updateDeleteButtons() {
+        var rows = periodRows()
+        // there must always be at least one period
+        patchElements(rowContainer.querySelectorAll("[data-delete-period]"), button => {
+            button.classList.toggle("d-none", rows.length <= 1)
+        })
+    }
+
+    // Same logic as MRBS' edit_area.js: if period times are not used, disable the first time
+    // (so the server knows that the times aren't used) and every invalid one, but keep the
+    // others, so that they don't get lost.
+    function updatePeriodTimes() {
+        var useTimes = usePeriodTimes.checked
+        var periods = periodsEnabled()
+
+        patchElements(rowContainer.querySelectorAll("[data-period-time]"), element => {
+            element.classList.toggle("d-none", !useTimes)
+        })
+
+        rowContainer.querySelectorAll("input[data-period-time]").forEach((input, index) => {
+            // enable it first, as disabled inputs are always valid
+            input.disabled = false
+            if (useTimes && periods)
+                return
+
+            // If periods aren't used at all, the (hidden) times must not block the form either
+            if ((!useTimes && index === 0) || !input.checkValidity())
+                input.disabled = true
+        })
+
+        // The period names are only required if periods are used
+        patchElements(rowContainer.querySelectorAll('input[name="area_periods[]"]'), input => {
+            input.required = periods
+        })
+    }
+
+    patchElements(periodRows(), patchRow)
+
+    rowContainer.addEventListener("click", event => {
+        var deleteButton = event.target.closest("[data-delete-period]")
+        if (!deleteButton || periodRows().length <= 1)
+            return
+
+        deleteButton.closest("[data-period-row]").remove()
+        updateDeleteButtons()
+    })
+
+    addPeriodButton.className = "btn btn-outline-secondary"
+    addPeriodButton.innerHTML = '<span class="mr-2" data-feather="plus-circle"></span>' + addPeriodButton.innerText
+    addPeriodButton.addEventListener("click", () => {
+        var rows = periodRows()
+        var lastRow = rows[rows.length - 1]
+        var newRow = lastRow.cloneNode(true)
+        patchElements(newRow.querySelectorAll("input"), input => {
+            input.value = ""
+            input.disabled = false
+        })
+        lastRow.after(newRow)
+        updateDeleteButtons()
+        updatePeriodTimes()
+        newRow.querySelector('input[name="area_periods[]"]').focus()
+    })
+
+    usePeriodTimes.addEventListener("change", updatePeriodTimes)
+    patchElements(document.querySelectorAll("input[name=area_enable_periods]"), radio => {
+        radio.addEventListener("change", updatePeriodTimes)
+    })
+
+    updateDeleteButtons()
+    updatePeriodTimes()
 }
 
 function patchEditRoom() {
@@ -622,8 +766,13 @@ function patchSearch() {
     if (table)
         table.className = "table table-bordered table-hover table-striped"
 
-        var count = 0
-    patchElements(document.getElementById("record_nav").getElementsByTagName("form"), form => {
+    // the record navigation only exists if there are more results than fit on one page
+    var recordNav = document.getElementById("record_nav")
+    if (!recordNav)
+        return
+
+    var count = 0
+    patchElements(recordNav.getElementsByTagName("form"), form => {
         var innerIcon = ""
         var className = ""
         var placeIconRight = false
@@ -727,7 +876,10 @@ function patchDel() {
         return
 
     console.log("Adding icons to add and remove buttons")
-    container = document.getElementById("del_room_confirm")
+    var container = document.getElementById("del_room_confirm")
+    if (!container)
+        return
+
     patchElements(container.getElementsByTagName("form"), form => {
         var innerIcon = ""
         var className = ""
@@ -751,6 +903,33 @@ function patchDel() {
                 formInput.outerHTML = inputToButton(formInput, "<span class=\"mr-2\" data-feather=\"" + innerIcon + "\"></span>" + formInput.value)
             }
         })
+    })
+}
+
+function patchPending() {
+    if (window.location.pathname !== "/pending.php")
+        return
+
+    // MRBS 1.12 added more columns, so make the table scrollable instead of overflowing the page
+    patchElements(document.querySelectorAll("#pending_list table"), table => {
+        table.className = "table table-bordered table-hover table-striped"
+    })
+
+    var buttonClasses = {
+        "approve": "btn btn-sm btn-outline-success",
+        "remind": "btn btn-sm btn-outline-success",
+        "reject": "btn btn-sm btn-outline-danger",
+        "more_info": "btn btn-sm btn-outline-secondary",
+    }
+
+    patchElements(document.querySelectorAll("#pending_list form"), form => {
+        var action = form.querySelector('input[name="action"]')
+        var submit = form.querySelector('input[type="submit"]')
+        if (!action || !submit || !buttonClasses[action.value])
+            return
+
+        form.className = "d-inline-block me-1 mb-1"
+        submit.className = buttonClasses[action.value]
     })
 }
 
@@ -808,21 +987,32 @@ function patchSiteStructure() {
         }
     }
 
-    patchLoginPage()
-    patchMainPage()
-    patchEditEntry()
-    patchViewEntry()
-    patchAdministration()
-    patchEditArea()
-    patchEditRoom()
-    patchImport()
-    patchReport()
-    patchSearch()
-    patchHeader()
-    patchEditUsers()
-    patchResetPassword()
-    patchDel()
-    patchKiosk()
+    // Run every patch on its own, so that a single failing patch (eg. because MRBS
+    // changed the markup of a page) doesn't leave the rest of the page unpatched
+    for (const patch of [
+        patchLoginPage,
+        patchMainPage,
+        patchEditEntry,
+        patchViewEntry,
+        patchAdministration,
+        patchEditArea,
+        patchEditRoom,
+        patchImport,
+        patchReport,
+        patchSearch,
+        patchHeader,
+        patchEditUsers,
+        patchResetPassword,
+        patchDel,
+        patchPending,
+        patchKiosk,
+    ]) {
+        try {
+            patch()
+        } catch (e) {
+            console.error("Failed to apply " + patch.name + ":", e)
+        }
+    }
 
     var forms = document.getElementsByTagName('form')
 
