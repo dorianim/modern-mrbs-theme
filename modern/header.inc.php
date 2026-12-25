@@ -9,9 +9,11 @@ use MRBS\Form\ElementInputSubmit;
 use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
 
+require_once __DIR__ . "/pwa.inc.php";
+
 function print_head($simple)
 {
-  global $refresh_rate, $mrbs_company_logo, $mrbs_company, $enable_pwa, $auth;
+  global $refresh_rate, $mrbs_company_logo, $mrbs_company, $auth;
   ?>
 
   <head>
@@ -26,34 +28,7 @@ function print_head($simple)
       <meta name="csrf_token" content="<?= htmlspecialchars(Form::getToken()) ?>">
     <?php endif; ?>
 
-    <!-- stuff for PWA -->
-    <link rel="manifest" href="/mrbs-modern-pwa-manifest.webmanifest">
-
-    <?php
-
-    if (isset($enable_pwa) && $enable_pwa == True) {
-      $pwa_source = MRBS_ROOT . "/Themes/modern/pwa";
-      foreach (scandir($pwa_source) as $file) {
-        $targetFile = MRBS_ROOT . "/$file";
-        if ($file != "." && $file != ".." && $file != "mrbs-modern-pwa-manifest.webmanifest" && !file_exists($targetFile)) {
-          copy("$pwa_source/$file", $targetFile);
-        } else if ($file == "mrbs-modern-pwa-manifest.webmanifest" && !file_exists($targetFile)) {
-          $fp = fopen("$pwa_source/$file", "r");
-          $content = fread($fp, filesize("$pwa_source/$file"));
-          fclose($fp);
-          $content = str_replace("@@description@@", "$mrbs_company " . get_vocab("mrbs"), $content);
-          $content = str_replace("@@icon.src@@", $mrbs_company_logo, $content);
-          $content = str_replace("@@name@@", "$mrbs_company " . get_vocab("mrbs"), $content);
-          if (get_vocab("mrbs") != "") {
-            $content = str_replace("@@short_name@@", get_vocab("mrbs"), $content);
-          } else {
-            $content = str_replace("@@short_name@@", $mrbs_company, $content);
-          }
-          file_put_contents($targetFile, $content);
-        }
-      }
-    }
-    ?>
+    <?php print_pwa_head(); ?>
 
     <?php if (($refresh_rate != 0) && (this_page(false, '.php') == 'index')): ?>
       <!-- If we're using JavaScript we'll do the refresh by getting a new
