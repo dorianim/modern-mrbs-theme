@@ -225,7 +225,7 @@ function print_edit_profile($context)
     );
 
     $element = new ElementInputSubmit();
-    $element->setAttribute('value', htmlspecialchars($user->display_name));
+    $element->setAttribute('value', $user->display_name);
     $form->addElement($element);
     $hidden_inputs = array(
       'phase' => '2',
