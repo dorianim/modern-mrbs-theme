@@ -43,6 +43,15 @@ function patchForm(form, onlyCollapseFieldsetsWithId = true, dontCollapseFirstFi
     })
 }
 
+function escapeHtml(str) {
+    return str
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;")
+}
+
 function patchFormFieldset(fieldset, onlyCollapseFieldsetsWithId = true, collapse = true, depth = 0) {
     var fieldsetName = null
     // patch all elements in the fieldset
@@ -68,8 +77,8 @@ function patchFormFieldset(fieldset, onlyCollapseFieldsetsWithId = true, collaps
 
     // Make the fieldset collapsable
     var fieldsetNames = {
-        "registration": "Registrierung",
-        "rep_info": "Serieneinstellungen"
+        "registration": (typeof vocab !== "undefined" && vocab.event_registration) || "Event registration",
+        "rep_info": (typeof vocab !== "undefined" && vocab.series) || "Series"
     }
 
     if (onlyCollapseFieldsetsWithId) {
@@ -78,13 +87,19 @@ function patchFormFieldset(fieldset, onlyCollapseFieldsetsWithId = true, collaps
 
     if (fieldsetName) {
         if (collapse) {
-            var mocId = fieldsetName.replaceAll(" ", "_").replaceAll("(", "").replaceAll(")", "");
+            var baseId = (fieldset.id || fieldsetName).replace(/[^a-zA-Z0-9_-]/g, "_");
+            var mocId = baseId;
+            var suffix = 1;
+            while (document.getElementById("collapse" + mocId)) {
+                mocId = baseId + "_" + suffix++;
+            }
+            var displayTitle = onlyCollapseFieldsetsWithId ? escapeHtml(fieldsetName) : fieldsetName;
             fieldset.outerHTML = `
             <div class="card mb-4">
             <div class="card-header" id="heading` + mocId + `">
             <h5 class="mb-0">
-              <button class="btn dropdown-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#collapse` + mocId + `" aria-expanded="true" aria-controls="collapse` + fieldset.id + `">
-                ` + fieldsetName + `
+              <button class="btn dropdown-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#collapse` + mocId + `" aria-expanded="true" aria-controls="collapse` + mocId + `">
+                ` + displayTitle + `
               </button>
             </h5>
           </div>
