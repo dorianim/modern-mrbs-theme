@@ -51,17 +51,17 @@ function print_head($simple)
     <script>
       var mrbs_user = {};
       <?php if (!$simple && session()->getCurrentUser() !== null): ?>
-        mrbs_user.displayName = "<?= session()->getCurrentUser()->display_name ?>";
+        mrbs_user.displayName = "<?= escape_js(session()->getCurrentUser()->display_name ?? '') ?>";
         mrbs_user.isAdmin = <?= is_admin() ? "true" : "false" ?>;
       <?php endif; ?>
-      var mrbs_company_logo = "<?= $mrbs_company_logo ?>";
-      var mrbs_company = "<?= $mrbs_company ?>";
+      var mrbs_company_logo = "<?= escape_js($mrbs_company_logo) ?>";
+      var mrbs_company = "<?= escape_js($mrbs_company) ?>";
       var auth = {};
       auth["only_admins_can_book"] = <?= $auth['only_admin_can_book'] ? "true" : "false" ?>;
       var vocab = {};
-      vocab["mrbs"] = "<?= get_vocab("mrbs") ?>";
-      vocab["event_registration"] = <?= json_encode(get_vocab("event_registration"), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-      vocab["series"] = <?= json_encode(get_vocab("series"), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+      vocab["mrbs"] = "<?= escape_js(get_vocab("mrbs")) ?>";
+      vocab["event_registration"] = "<?= escape_js(get_vocab("event_registration")) ?>";
+      vocab["series"] = "<?= escape_js(get_vocab("series")) ?>";
 
 
     </script>
