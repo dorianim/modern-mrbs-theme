@@ -60,6 +60,8 @@ function print_head($simple)
       auth["only_admins_can_book"] = <?= $auth['only_admin_can_book'] ? "true" : "false" ?>;
       var vocab = {};
       vocab["mrbs"] = "<?= get_vocab("mrbs") ?>";
+      vocab["event_registration"] = <?= json_encode(get_vocab("event_registration"), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+      vocab["series"] = <?= json_encode(get_vocab("series"), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
 
     </script>
